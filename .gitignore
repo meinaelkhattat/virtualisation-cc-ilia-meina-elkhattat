@@ -5,3 +5,7 @@
 *.tfplan
 crash.log
 student.json
+# Kubernetes - ne jamais commit les identifiants
+kubeconfig*
+*.kubeconfig
+.kube/
