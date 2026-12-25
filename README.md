@@ -46,5 +46,3 @@ L'application permet de :
 ## Date limite
 
 31 janvier 2027 à 23 h 59.
-
-**Objectif personnel : terminer avant le 21 décembre 2026.**
