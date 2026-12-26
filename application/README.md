@@ -1,0 +1,245 @@
+# Application EMIoT — Event Manager IoT
+
+## 1. Présentation de l'application
+
+EMIoT est une application distribuée de supervision de capteurs
+IoT (Internet of Things — Internet des objets).
+
+Elle repose sur une architecture de microservices pilotée par
+les événements (Event-Driven Architecture).
+
+L'objectif est de collecter, analyser, historiser et visualiser
+des mesures de température, d'humidité et de qualité de l'air,
+ainsi que de détecter les valeurs anormales.
+
+## 2. Architecture cible de l'application
+
+```mermaid
+flowchart TD
+    SIM[Simulateur IoT] -->|POST /api/events| API[API Flask]
+    API -->|Publication| MQ[RabbitMQ]
+    MQ -->|Evenements bruts| TRI[Triage]
+    TRI -->|Republication| MQ
+    MQ --> T[Temperature]
+    MQ --> H[Humidity]
+    MQ --> A[Air Quality]
+    T --> DB[(MongoDB)]
+    H --> DB
+    A --> DB
+    API -->|Consultation| DB
+    UI[Dashboard Web] -->|GET /api/measurements| API
+```
+
+### Répartition des fonctionnalités
+
+| Composant | Responsabilité | État |
+|---|---|---|
+| API Flask | Réception et consultation des mesures | Version initiale fonctionnelle |
+| RabbitMQ | Communication asynchrone | À développer |
+| Triage | Classification et routage des événements | À développer |
+| Temperature | Analyse des températures | À développer |
+| Humidity | Analyse de l'humidité | À développer |
+| Air Quality | Analyse de la qualité de l'air | À développer |
+| MongoDB | Historisation des mesures | À intégrer |
+| Simulateur IoT | Génération automatique des événements | À développer |
+| Dashboard | Visualisation des mesures et des anomalies | À développer |
+
+## 3. Service API REST
+
+API : Application Programming Interface
+(interface de programmation d'application).
+
+REST : Representational State Transfer
+(style d'architecture pour les services web).
+
+Le service API est développé en Python avec Flask.
+
+### Organisation des fichiers
+
+```text
+api/
+├── app.py
+├── requirements.txt
+└── Dockerfile
+```
+
+- `app.py` : implémentation des endpoints REST.
+- `requirements.txt` : dépendances Python.
+- `Dockerfile` : instructions de construction de l'image Docker.
+
+### Endpoints disponibles
+
+| Méthode | Endpoint | Description |
+|---|---|---|
+| GET | /api/health | Vérifier le fonctionnement de l'API |
+| POST | /api/events | Recevoir une mesure IoT |
+| GET | /api/measurements | Consulter les mesures reçues |
+
+### Validation des événements
+
+L'API vérifie :
+
+- Le format des données reçues.
+- La présence des champs obligatoires.
+- Le type de mesure.
+- Le caractère numérique de la valeur.
+
+Un timestamp est généré automatiquement lorsqu'il est absent.
+
+## 4. Structure des données
+
+Les événements sont représentés au format JSON
+(JavaScript Object Notation).
+
+Exemple :
+
+```json
+{
+  "sensor_id": "sensor-001",
+  "type": "temperature",
+  "value": 24.5,
+  "unit": "celsius",
+  "timestamp": "2026-12-26T19:08:26.032551+00:00"
+}
+```
+
+| Champ | Type | Description |
+|---|---|---|
+| sensor_id | String | Identifiant du capteur |
+| type | String | Type de mesure |
+| value | Number | Valeur mesurée |
+| unit | String | Unité de mesure |
+| timestamp | String | Date et heure de la mesure |
+
+Les types de mesure acceptés sont :
+
+- temperature
+- humidity
+- air_quality
+
+Actuellement, les mesures sont stockées temporairement dans
+une liste Python en mémoire. Ce stockage sera remplacé
+par MongoDB.
+
+## 5. Dockerisation de l'API
+
+### Objectif
+
+La conteneurisation permet de garantir un environnement
+d'exécution isolé et reproductible.
+
+L'image Docker repose sur Python 3.11-slim et contient
+le code source de l'API ainsi que ses dépendances.
+
+### Construction de l'image
+
+Depuis la racine du dépôt :
+
+```bash
+docker build -t emiot-api:latest application/api
+```
+
+Vérification de l'image :
+
+```bash
+docker images
+```
+
+### Création et lancement du conteneur
+
+```bash
+docker run -d --name emiot-api -p 5000:5000 emiot-api:latest
+```
+
+Le port 5000 de la machine hôte est associé au port 5000
+du conteneur.
+
+### Vérification du fonctionnement
+
+```bash
+docker ps
+docker logs emiot-api
+```
+
+## 6. Tests et validation
+
+Les tests ont été réalisés le 26 décembre 2026 depuis
+WSL (Windows Subsystem for Linux), avec l'outil curl.
+
+HTTP : Hypertext Transfer Protocol.
+
+### Test 1 — Vérification de l'état de l'API
+
+```bash
+curl http://localhost:5000/api/health
+```
+
+Résultat obtenu :
+
+```json
+{"status":"ok"}
+```
+
+### Test 2 — Envoi d'une mesure
+
+```bash
+curl -i -X POST http://localhost:5000/api/events \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensor_id": "sensor-001",
+    "type": "temperature",
+    "value": 24.5,
+    "unit": "celsius"
+  }'
+```
+
+Résultat obtenu : HTTP 202 Accepted.
+
+### Test 3 — Consultation des mesures
+
+```bash
+curl -i http://localhost:5000/api/measurements
+```
+
+Résultat obtenu : HTTP 200 OK.
+
+La mesure de température envoyée précédemment est
+correctement retournée au format JSON.
+
+### Bilan des tests
+
+| Test | Résultat |
+|---|---|
+| Construction de l'image Docker | Réussi |
+| Démarrage du conteneur | Réussi |
+| Vérification de l'état de l'API | Réussi |
+| Réception d'une mesure | Réussi |
+| Consultation des mesures | Réussi |
+
+## 7. Difficultés rencontrées
+
+Une erreur liée au démarrage de WSL empêchait initialement
+Docker Desktop de démarrer.
+
+Le problème de démarrage a été résolu en arrêtant WSL
+avec la commande suivante :
+
+```bash
+wsl --shutdown
+```
+
+Docker Desktop a ensuite été redémarré et la communication
+avec WSL a été vérifiée.
+
+## 8. Limites actuelles et améliorations prévues
+
+- Documentation des endpoints avec Swagger / OpenAPI.
+- Communication asynchrone avec RabbitMQ.
+- Développement des microservices de traitement.
+- Persistance des données avec MongoDB.
+- Génération automatique des événements.
+- Développement du dashboard Web.
+- Utilisation éventuelle d'un serveur WSGI
+  (Web Server Gateway Interface) adapté à la production.
+- Publication des images dans Google Artifact Registry.
+- Déploiement de l'application sur Kubernetes.
