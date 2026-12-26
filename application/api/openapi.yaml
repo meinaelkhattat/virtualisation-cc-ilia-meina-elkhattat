@@ -1,0 +1,97 @@
+openapi: 3.0.3
+
+info:
+  title: EMIoT API
+  description: API REST de supervision des capteurs IoT
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:5000
+    description: Serveur de développement local
+
+paths:
+
+  /api/health:
+    get:
+      summary: Vérifier le fonctionnement de l'API
+      responses:
+        '200':
+          description: API fonctionnelle
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/events:
+    post:
+      summary: Envoyer une mesure IoT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Measurement'
+      responses:
+        '202':
+          description: Mesure acceptée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Measurement'
+        '400':
+          description: Données invalides
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Type de mesure invalide
+
+  /api/measurements:
+    get:
+      summary: Consulter les mesures reçues
+      responses:
+        '200':
+          description: Liste des mesures
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Measurement'
+
+components:
+  schemas:
+    Measurement:
+      type: object
+      required:
+        - sensor_id
+        - type
+        - value
+      properties:
+        sensor_id:
+          type: string
+          example: sensor-001
+        type:
+          type: string
+          enum:
+            - temperature
+            - humidity
+            - air_quality
+          example: temperature
+        value:
+          type: number
+          example: 24.5
+        unit:
+          type: string
+          example: celsius
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-12-26T19:08:26Z'
