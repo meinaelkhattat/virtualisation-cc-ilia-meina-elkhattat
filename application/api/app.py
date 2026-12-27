@@ -1,6 +1,10 @@
+import json
+import os
+from datetime import datetime, timezone
+
+import pika
 from flask import Flask, request, jsonify, send_from_directory
 from flask_swagger_ui import get_swaggerui_blueprint
-from datetime import datetime, timezone
 
 app = Flask(__name__)
 
@@ -24,9 +28,52 @@ def openapi_spec():
     return send_from_directory(app.root_path, "openapi.yaml")
 
 
-# Stockage temporaire des mesures en mémoire
-# Nous ajouterons MongoDB et RabbitMQ ensuite.
+# Configuration de RabbitMQ (adresse fournie par variable d'environnement)
+RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
+EXCHANGE = "emiot.events"
+RAW_QUEUE = "sensor.raw"
+RAW_ROUTING_KEY = "sensor.raw"
+
+
+# Stockage temporaire des mesures en mémoire (à remplacer par MongoDB)
 measurements = []
+
+
+# Publier un événement brut dans RabbitMQ
+def publish_event(event):
+    parameters = pika.URLParameters(RABBITMQ_URL)
+    parameters.socket_timeout = 5
+
+    # Une connexion par publication : pika n'est pas prévu pour partager
+    # une même connexion entre les threads de Flask.
+    connection = pika.BlockingConnection(parameters)
+    try:
+        channel = connection.channel()
+
+        # Création de l'exchange, de la queue et de leur liaison si absents
+        channel.exchange_declare(
+            exchange=EXCHANGE, exchange_type="topic", durable=True
+        )
+        channel.queue_declare(queue=RAW_QUEUE, durable=True)
+        channel.queue_bind(
+            queue=RAW_QUEUE, exchange=EXCHANGE, routing_key=RAW_ROUTING_KEY
+        )
+
+        # RabbitMQ doit confirmer la réception du message
+        channel.confirm_delivery()
+        channel.basic_publish(
+            exchange=EXCHANGE,
+            routing_key=RAW_ROUTING_KEY,
+            body=json.dumps(event),
+            properties=pika.BasicProperties(
+                content_type="application/json",
+                delivery_mode=2  # message conservé sur disque
+            ),
+            mandatory=True
+        )
+    finally:
+        if connection.is_open:
+            connection.close()
 
 
 # Vérifier que l'API fonctionne
@@ -64,6 +111,12 @@ def create_event():
             datetime.now(timezone.utc).isoformat()
         )
     }
+
+    try:
+        publish_event(event)
+    except (pika.exceptions.AMQPError, OSError):
+        app.logger.exception("Publication dans RabbitMQ impossible")
+        return jsonify({"error": "Service de messagerie indisponible"}), 503
 
     measurements.append(event)
 

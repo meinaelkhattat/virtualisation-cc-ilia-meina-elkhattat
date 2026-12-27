@@ -35,7 +35,7 @@ flowchart TD
 | Composant | Responsabilité | État |
 |---|---|---|
 | API Flask | Réception et consultation des mesures | Version initiale fonctionnelle |
-| RabbitMQ | Communication asynchrone | À développer |
+| RabbitMQ | Communication asynchrone | Réception des événements bruts de l'API |
 | Triage | Classification et routage des événements | À développer |
 | Temperature | Analyse des températures | À développer |
 | Humidity | Analyse de l'humidité | À développer |
@@ -149,8 +149,12 @@ docker images
 
 ### Création et lancement du conteneur
 
+RabbitMQ doit être démarré au préalable (voir la section 10).
+
 ```bash
-docker run -d --name emiot-api -p 5000:5000 emiot-api:latest
+docker run -d --name emiot-api --network emiot-net \
+  -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -p 5000:5000 emiot-api:latest
 ```
 
 Le port 5000 de la machine hôte est associé au port 5000
@@ -235,7 +239,7 @@ avec WSL a été vérifiée.
 
 ## 8. Limites actuelles et améliorations prévues
 
-- Communication asynchrone avec RabbitMQ.
+- Développement du service Triage.
 - Développement des microservices de traitement.
 - Persistance des données avec MongoDB.
 - Génération automatique des événements.
@@ -305,3 +309,63 @@ Les trois tests ont été validés avec succès.
   local et préparer le futur déploiement sur Kubernetes.
 - Intégration de la documentation dans l'image Docker pour
   garantir sa disponibilité avec l'application.
+
+## 10. Messagerie avec RabbitMQ
+
+### Objectif
+
+RabbitMQ transporte les événements entre les microservices.
+L'API n'a pas besoin de connaître les services qui les traitent.
+
+### Fonctionnement actuel
+
+```mermaid
+flowchart LR
+    C[Client] -->|POST /api/events| API[API Flask]
+    API -->|cle sensor.raw| EX{{Exchange emiot.events}}
+    EX --> Q[(Queue sensor.raw)]
+```
+
+| Élément | Nom | Rôle |
+|---|---|---|
+| Exchange (type topic) | emiot.events | Aiguille les messages selon leur clé |
+| Clé de routage | sensor.raw | Identifie un événement brut |
+| Queue | sensor.raw | Conserve les événements en attente de triage |
+
+### Démarrage de RabbitMQ
+
+```bash
+docker network create emiot-net
+
+docker run -d --name rabbitmq --network emiot-net \
+  -p 127.0.0.1:5672:5672 \
+  -p 127.0.0.1:15672:15672 \
+  rabbitmq:3.12-management
+```
+
+- Port 5672 : échange des messages (AMQP — Advanced Message
+  Queuing Protocol).
+- Port 15672 : interface d'administration, http://localhost:15672.
+
+Le compte par défaut `guest` est réservé aux tests locaux.
+
+### Test et validation
+
+Test réalisé le 27 décembre 2026 : les mesures envoyées depuis
+Swagger UI avec POST /api/events sont visibles dans l'interface
+d'administration de RabbitMQ (1 queue, 2 messages en attente).
+
+### Configuration de l'API
+
+| Variable d'environnement | Rôle |
+|---|---|
+| RABBITMQ_URL | Adresse et identifiants de connexion à RabbitMQ |
+
+### Choix techniques
+
+- Exchange de type topic pour router ensuite les événements par
+  catégorie de mesure.
+- Queue durable et messages persistants pour limiter les pertes
+  lors d'un redémarrage de RabbitMQ.
+- Confirmation de publication : l'API répond 202 uniquement si
+  RabbitMQ a accepté le message, sinon 503.

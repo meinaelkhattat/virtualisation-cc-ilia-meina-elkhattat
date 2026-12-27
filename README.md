@@ -33,7 +33,7 @@ L'application permet de :
 ## Avancement du projet
 
 - [x] Création de la structure du dépôt.
-- [ ] Développement de l'API REST.
+- [x] Développement de l'API REST.
 - [ ] Mise en place de RabbitMQ.
 - [ ] Développement des microservices.
 - [ ] Configuration de MongoDB.
@@ -42,7 +42,3 @@ L'application permet de :
 - [ ] Conteneurisation Docker.
 - [ ] Déploiement Kubernetes.
 - [ ] Tests et documentation finale.
-
-## Date limite
-
-31 janvier 2027 à 23 h 59.

@@ -52,6 +52,16 @@ paths:
                   error:
                     type: string
                     example: Type de mesure invalide
+        '503':
+          description: RabbitMQ indisponible, mesure non enregistrée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Service de messagerie indisponible
 
   /api/measurements:
     get:
