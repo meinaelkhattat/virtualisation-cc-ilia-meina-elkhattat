@@ -6,8 +6,8 @@ info:
   version: 1.0.0
 
 servers:
-  - url: http://localhost:5000
-    description: Serveur de développement local
+  - url: /
+    description: Serveur EMIoT
 
 paths:
 

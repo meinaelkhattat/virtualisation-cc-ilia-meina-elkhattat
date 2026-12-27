@@ -233,7 +233,6 @@ avec WSL a été vérifiée.
 
 ## 8. Limites actuelles et améliorations prévues
 
-- Documentation des endpoints avec Swagger / OpenAPI.
 - Communication asynchrone avec RabbitMQ.
 - Développement des microservices de traitement.
 - Persistance des données avec MongoDB.
@@ -243,3 +242,64 @@ avec WSL a été vérifiée.
   (Web Server Gateway Interface) adapté à la production.
 - Publication des images dans Google Artifact Registry.
 - Déploiement de l'application sur Kubernetes.
+
+## 9. Documentation interactive avec Swagger
+
+### Objectif
+
+Swagger UI (User Interface) permet de consulter la documentation
+de l'API (Application Programming Interface) et de tester ses
+endpoints directement depuis un navigateur Web.
+
+### Implémentation
+
+La spécification OpenAPI est définie dans le fichier
+`api/openapi.yaml`.
+
+La bibliothèque `flask-swagger-ui` permet d'intégrer
+la documentation interactive dans Flask.
+
+Le Dockerfile a été adapté pour inclure cette documentation
+dans l'image Docker.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    U[Navigateur Web] --> SW[Swagger UI]
+    SW --> OAS[openapi.yaml]
+    SW <-->|Requetes HTTP| API[API Flask]
+    API <--> M[Stockage temporaire en memoire]
+```
+
+### Accès à la documentation
+
+Interface Swagger :
+
+http://localhost:5000/api/docs/
+
+Spécification OpenAPI :
+
+http://localhost:5000/api/openapi.yaml
+
+### Tests et validation
+
+Les tests interactifs ont été réalisés le 27 décembre 2026
+depuis Swagger UI.
+
+| Méthode | Endpoint | Résultat |
+|---|---|---|
+| GET | /api/health | 200 OK |
+| POST | /api/events | 202 Accepted |
+| GET | /api/measurements | 200 OK |
+
+Les trois tests ont été validés avec succès.
+
+### Choix techniques
+
+- Utilisation d'OpenAPI 3.0.3 pour standardiser la documentation.
+- Intégration de Swagger UI pour faciliter les tests interactifs.
+- Utilisation d'une adresse relative pour permettre le fonctionnement
+  local et préparer le futur déploiement sur Kubernetes.
+- Intégration de la documentation dans l'image Docker pour
+  garantir sa disponibilité avec l'application.

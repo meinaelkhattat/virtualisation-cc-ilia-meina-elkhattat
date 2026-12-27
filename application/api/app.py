@@ -1,8 +1,28 @@
-
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
+from flask_swagger_ui import get_swaggerui_blueprint
 from datetime import datetime, timezone
 
 app = Flask(__name__)
+
+
+# Configuration de Swagger UI
+SWAGGER_URL = "/api/docs"
+API_URL = "/api/openapi.yaml"
+
+swaggerui_blueprint = get_swaggerui_blueprint(
+    SWAGGER_URL,
+    API_URL,
+    config={"app_name": "EMIoT API"}
+)
+
+app.register_blueprint(swaggerui_blueprint)
+
+
+# Rendre la specification OpenAPI accessible
+@app.get("/api/openapi.yaml")
+def openapi_spec():
+    return send_from_directory(app.root_path, "openapi.yaml")
+
 
 # Stockage temporaire des mesures en mémoire
 # Nous ajouterons MongoDB et RabbitMQ ensuite.
@@ -24,6 +44,7 @@ def create_event():
         return jsonify({"error": "Un objet JSON est attendu"}), 400
 
     required = ["sensor_id", "type", "value"]
+
     if any(field not in data for field in required):
         return jsonify({"error": "Champs obligatoires manquants"}), 400
 
@@ -45,6 +66,7 @@ def create_event():
     }
 
     measurements.append(event)
+
     return jsonify(event), 202
 
 
@@ -54,5 +76,6 @@ def get_measurements():
     return jsonify(measurements), 200
 
 
+# Démarrage de l'application Flask
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
