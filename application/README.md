@@ -59,11 +59,13 @@ Le service API est développé en Python avec Flask.
 ```text
 api/
 ├── app.py
+├── openapi.yaml
 ├── requirements.txt
 └── Dockerfile
 ```
 
 - `app.py` : implémentation des endpoints REST.
+- `openapi.yaml` : spécification OpenAPI de l'API.
 - `requirements.txt` : dépendances Python.
 - `Dockerfile` : instructions de construction de l'image Docker.
 
