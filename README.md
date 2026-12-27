@@ -34,7 +34,7 @@ L'application permet de :
 
 - [x] Création de la structure du dépôt.
 - [x] Développement de l'API REST.
-- [ ] Mise en place de RabbitMQ.
+- [x] Mise en place de RabbitMQ.
 - [ ] Développement des microservices.
 - [ ] Configuration de MongoDB.
 - [ ] Création du simulateur IoT.

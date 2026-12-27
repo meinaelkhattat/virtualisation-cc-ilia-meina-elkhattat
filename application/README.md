@@ -36,7 +36,7 @@ flowchart TD
 |---|---|---|
 | API Flask | Réception et consultation des mesures | Version initiale fonctionnelle |
 | RabbitMQ | Communication asynchrone | Réception des événements bruts de l'API |
-| Triage | Classification et routage des événements | À développer |
+| Triage | Classification et routage des événements | Fonctionnel |
 | Temperature | Analyse des températures | À développer |
 | Humidity | Analyse de l'humidité | À développer |
 | Air Quality | Analyse de la qualité de l'air | À développer |
@@ -239,7 +239,6 @@ avec WSL a été vérifiée.
 
 ## 8. Limites actuelles et améliorations prévues
 
-- Développement du service Triage.
 - Développement des microservices de traitement.
 - Persistance des données avec MongoDB.
 - Génération automatique des événements.
@@ -369,3 +368,48 @@ d'administration de RabbitMQ (1 queue, 2 messages en attente).
   lors d'un redémarrage de RabbitMQ.
 - Confirmation de publication : l'API répond 202 uniquement si
   RabbitMQ a accepté le message, sinon 503.
+
+## 11. Service Triage
+
+### Objectif
+
+Le Triage lit les événements bruts, identifie leur type et les
+republie vers la queue correspondante.
+
+```mermaid
+flowchart LR
+    RAW[(sensor.raw)] --> TRI[Triage]
+    TRI --> EX{{Exchange emiot.events}}
+    EX -->|temperature.*| T[(temperature)]
+    EX -->|humidity.*| H[(humidity)]
+    EX -->|air_quality.*| A[(air_quality)]
+```
+
+### Construction et lancement
+
+```bash
+docker build -t emiot-triage:latest application/triage
+
+docker run -d --name emiot-triage --network emiot-net \
+  -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  emiot-triage:latest
+```
+
+### Test et validation
+
+Tests réalisés le 27 décembre 2026, vérifiés avec
+`docker logs emiot-triage` :
+
+| Type envoyé | Clé de routage obtenue | Résultat |
+|---|---|---|
+| temperature | temperature.measurement | Réussi |
+| humidity | humidity.measurement | Réussi |
+| air_quality | air_quality.measurement | Réussi |
+
+### Choix techniques
+
+- Un message brut est retiré de sa queue seulement après sa
+  republication, pour éviter les pertes.
+- Un événement de type inconnu ou illisible est rejeté.
+- Le service se reconnecte automatiquement si RabbitMQ est
+  indisponible.
