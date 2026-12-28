@@ -34,13 +34,13 @@ flowchart TD
 
 | Composant | Responsabilité | État |
 |---|---|---|
-| API Flask | Réception et consultation des mesures | Version initiale fonctionnelle |
-| RabbitMQ | Communication asynchrone | Réception des événements bruts de l'API |
+| API Flask | Réception et consultation des mesures | Fonctionnel |
+| RabbitMQ | Communication asynchrone | Fonctionnel |
 | Triage | Classification et routage des événements | Fonctionnel |
-| Temperature | Analyse des températures | Détection des anomalies fonctionnelle |
-| Humidity | Analyse de l'humidité | Détection des anomalies fonctionnelle |
-| Air Quality | Analyse de la qualité de l'air | Détection des anomalies fonctionnelle |
-| MongoDB | Historisation des mesures | À intégrer |
+| Temperature | Analyse et enregistrement des températures | Fonctionnel |
+| Humidity | Analyse et enregistrement de l'humidité | Fonctionnel |
+| Air Quality | Analyse et enregistrement de la qualité de l'air | Fonctionnel |
+| MongoDB | Historisation des mesures | Fonctionnel |
 | Simulateur IoT | Génération automatique des événements | À développer |
 | Dashboard | Visualisation des mesures et des anomalies | À développer |
 
@@ -119,9 +119,17 @@ Les types de mesure acceptés sont :
 - humidity
 - air_quality
 
-Actuellement, les mesures sont stockées temporairement dans
-une liste Python en mémoire. Ce stockage sera remplacé
-par MongoDB.
+### Données enregistrées dans MongoDB
+
+Les mesures analysées sont stockées dans la base `emiot`,
+collection `measurements`. Chaque document contient les champs
+précédents, complétés par :
+
+| Champ | Type | Description |
+|---|---|---|
+| _id | ObjectId | Identifiant interne de MongoDB, non renvoyé par l'API |
+| event_id | String | Identifiant unique de l'événement |
+| anomaly | Boolean | true si la valeur est hors des seuils |
 
 ## 5. Dockerisation de l'API
 
@@ -149,11 +157,13 @@ docker images
 
 ### Création et lancement du conteneur
 
-RabbitMQ doit être démarré au préalable (voir la section 10).
+RabbitMQ (section 10) et MongoDB (section 13) doivent être
+démarrés au préalable.
 
 ```bash
 docker run -d --name emiot-api --network emiot-net \
   -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MONGO_URL=mongodb://mongodb:27017/ \
   -p 5000:5000 emiot-api:latest
 ```
 
@@ -239,7 +249,6 @@ avec WSL a été vérifiée.
 
 ## 8. Limites actuelles et améliorations prévues
 
-- Persistance des données avec MongoDB.
 - Génération automatique des événements.
 - Développement du dashboard Web.
 - Utilisation éventuelle d'un serveur WSGI
@@ -273,7 +282,8 @@ flowchart LR
     U[Navigateur Web] --> SW[Swagger UI]
     SW --> OAS[openapi.yaml]
     SW <-->|Requetes HTTP| API[API Flask]
-    API <--> M[Stockage temporaire en memoire]
+    API -->|Publication| MQ[RabbitMQ]
+    DB[(MongoDB)] -->|Historique| API
 ```
 
 ### Accès à la documentation
@@ -453,14 +463,17 @@ docker build -t emiot-air-quality:latest application/air_quality
 
 docker run -d --name emiot-temperature --network emiot-net \
   -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MONGO_URL=mongodb://mongodb:27017/ \
   -e MIN_VALUE=10 -e MAX_VALUE=35 emiot-temperature:latest
 
 docker run -d --name emiot-humidity --network emiot-net \
   -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MONGO_URL=mongodb://mongodb:27017/ \
   -e MIN_VALUE=30 -e MAX_VALUE=70 emiot-humidity:latest
 
 docker run -d --name emiot-air-quality --network emiot-net \
   -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MONGO_URL=mongodb://mongodb:27017/ \
   -e MIN_VALUE=0 -e MAX_VALUE=100 emiot-air-quality:latest
 ```
 
@@ -479,7 +492,65 @@ Les mesures envoyées avant le démarrage des services ont été
 conservées par RabbitMQ, y compris après un arrêt de Docker, puis
 traitées.
 
+## 13. Historisation avec MongoDB
+
+### Objectif
+
+MongoDB conserve toutes les mesures analysées. Les trois services
+de traitement y écrivent, et l'API y lit l'historique.
+
+```mermaid
+flowchart LR
+    T[Temperature] -->|insert_one| DB[(MongoDB)]
+    H[Humidity] -->|insert_one| DB
+    A[Air Quality] -->|insert_one| DB
+    DB -->|find| API[API Flask]
+    API -->|GET /api/measurements| C[Client]
+```
+
+### Démarrage de MongoDB
+
+```bash
+docker run -d --name mongodb --network emiot-net \
+  -p 127.0.0.1:27017:27017 \
+  -v emiot-mongo-data:/data/db mongo:7
+```
+
+Le volume `emiot-mongo-data` conserve les données même si le
+conteneur est supprimé.
+
+La variable d'environnement MONGO_URL fournit l'adresse de MongoDB
+à l'API et aux services de traitement.
+
+### Consultation de l'historique
+
+L'API renvoie au maximum 100 mesures, les plus récentes en premier.
+
+| Requête | Résultat |
+|---|---|
+| /api/measurements | Toutes les mesures |
+| /api/measurements?type=humidity | Un seul type de mesure |
+| /api/measurements?anomaly=true | Uniquement les anomalies |
+
+### Test et validation
+
+Tests réalisés le 28 décembre 2026 :
+
+| Test | Résultat |
+|---|---|
+| Enregistrement d'une mesure de chaque type | Réussi |
+| Lecture de l'historique après recréation du conteneur de l'API | Réussi |
+| Filtre des anomalies (humidité à 85 %) | Réussi |
+
+### Choix techniques
+
+- Une seule collection pour les trois types, car leurs documents
+  ont la même structure.
+- Si MongoDB est indisponible, la mesure est remise dans sa queue
+  RabbitMQ pour être traitée plus tard, et l'API répond 503 aux
+  demandes de lecture.
+
 ### Limite actuelle
 
-Les résultats sont uniquement affichés dans les logs. Ils seront
-enregistrés dans MongoDB.
+L'accès à MongoDB se fait sans authentification, ce qui est réservé
+aux tests locaux.

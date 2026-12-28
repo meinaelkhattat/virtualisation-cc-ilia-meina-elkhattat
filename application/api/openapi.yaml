@@ -65,7 +65,23 @@ paths:
 
   /api/measurements:
     get:
-      summary: Consulter les mesures reçues
+      summary: Consulter l'historique des mesures et des anomalies
+      description: Renvoie au maximum 100 mesures, les plus récentes en premier.
+      parameters:
+        - name: type
+          in: query
+          description: Filtrer par type de mesure
+          schema:
+            type: string
+            enum:
+              - temperature
+              - humidity
+              - air_quality
+        - name: anomaly
+          in: query
+          description: true pour les anomalies, false pour les valeurs normales
+          schema:
+            type: boolean
       responses:
         '200':
           description: Liste des mesures
@@ -74,10 +90,42 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Measurement'
+                  $ref: '#/components/schemas/StoredMeasurement'
+        '400':
+          description: Filtre invalide
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Type de mesure invalide
+        '503':
+          description: MongoDB indisponible
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Base de données indisponible
 
 components:
   schemas:
+    StoredMeasurement:
+      description: Mesure analysée et enregistrée dans MongoDB
+      allOf:
+        - $ref: '#/components/schemas/Measurement'
+        - type: object
+          properties:
+            event_id:
+              type: string
+              format: uuid
+            anomaly:
+              type: boolean
+              example: false
     Measurement:
       type: object
       required:

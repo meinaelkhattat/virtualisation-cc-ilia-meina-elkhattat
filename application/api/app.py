@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 import pika
 from flask import Flask, request, jsonify, send_from_directory
 from flask_swagger_ui import get_swaggerui_blueprint
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 app = Flask(__name__)
 
@@ -28,6 +30,10 @@ def openapi_spec():
     return send_from_directory(app.root_path, "openapi.yaml")
 
 
+# Types de mesure acceptés
+TYPES = ["temperature", "humidity", "air_quality"]
+
+
 # Configuration de RabbitMQ (adresse fournie par variable d'environnement)
 RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
 EXCHANGE = "emiot.events"
@@ -35,8 +41,12 @@ RAW_QUEUE = "sensor.raw"
 RAW_ROUTING_KEY = "sensor.raw"
 
 
-# Stockage temporaire des mesures en mémoire (à remplacer par MongoDB)
-measurements = []
+# Configuration de MongoDB : base "emiot", collection "measurements"
+MONGO_URL = os.getenv("MONGO_URL", "mongodb://localhost:27017/")
+measurements = MongoClient(MONGO_URL, serverSelectionTimeoutMS=5000).emiot.measurements
+
+# Nombre maximal de mesures renvoyées par requête
+MAX_RESULTS = 100
 
 
 # Publier un événement brut dans RabbitMQ
@@ -95,7 +105,7 @@ def create_event():
     if any(field not in data for field in required):
         return jsonify({"error": "Champs obligatoires manquants"}), 400
 
-    if data["type"] not in ["temperature", "humidity", "air_quality"]:
+    if data["type"] not in TYPES:
         return jsonify({"error": "Type de mesure invalide"}), 400
 
     if isinstance(data["value"], bool) or not isinstance(data["value"], (int, float)):
@@ -118,15 +128,38 @@ def create_event():
         app.logger.exception("Publication dans RabbitMQ impossible")
         return jsonify({"error": "Service de messagerie indisponible"}), 503
 
-    measurements.append(event)
-
     return jsonify(event), 202
 
 
-# Consulter les mesures reçues
+# Consulter les mesures enregistrées, avec filtres facultatifs
 @app.get("/api/measurements")
 def get_measurements():
-    return jsonify(measurements), 200
+    filters = {}
+    event_type = request.args.get("type")
+    anomaly = request.args.get("anomaly")
+
+    if event_type is not None:
+        if event_type not in TYPES:
+            return jsonify({"error": "Type de mesure invalide"}), 400
+        filters["type"] = event_type
+
+    if anomaly is not None:
+        if anomaly not in ["true", "false"]:
+            return jsonify({"error": "anomaly doit valoir true ou false"}), 400
+        filters["anomaly"] = anomaly == "true"
+
+    try:
+        # Mesures les plus récentes en premier, sans l'identifiant interne _id
+        results = list(
+            measurements.find(filters, {"_id": 0})
+            .sort("timestamp", -1)
+            .limit(MAX_RESULTS)
+        )
+    except PyMongoError:
+        app.logger.exception("Lecture dans MongoDB impossible")
+        return jsonify({"error": "Base de données indisponible"}), 503
+
+    return jsonify(results), 200
 
 
 # Démarrage de l'application Flask
