@@ -37,7 +37,7 @@ L'application permet de :
 - [x] Mise en place de RabbitMQ.
 - [x] Développement des microservices.
 - [x] Configuration de MongoDB.
-- [ ] Création du simulateur IoT.
+- [x] Création du simulateur IoT.
 - [ ] Création du dashboard web.
 - [ ] Conteneurisation Docker.
 - [ ] Déploiement Kubernetes.

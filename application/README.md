@@ -41,7 +41,7 @@ flowchart TD
 | Humidity | Analyse et enregistrement de l'humidité | Fonctionnel |
 | Air Quality | Analyse et enregistrement de la qualité de l'air | Fonctionnel |
 | MongoDB | Historisation des mesures | Fonctionnel |
-| Simulateur IoT | Génération automatique des événements | À développer |
+| Simulateur IoT | Génération automatique des événements | Fonctionnel |
 | Dashboard | Visualisation des mesures et des anomalies | À développer |
 
 ## 3. Service API REST
@@ -249,7 +249,6 @@ avec WSL a été vérifiée.
 
 ## 8. Limites actuelles et améliorations prévues
 
-- Génération automatique des événements.
 - Développement du dashboard Web.
 - Utilisation éventuelle d'un serveur WSGI
   (Web Server Gateway Interface) adapté à la production.
@@ -554,3 +553,56 @@ Tests réalisés le 28 décembre 2026 :
 
 L'accès à MongoDB se fait sans authentification, ce qui est réservé
 aux tests locaux.
+
+## 14. Simulateur IoT
+
+### Objectif
+
+Le simulateur remplace des capteurs réels. À chaque exécution, il
+choisit un capteur au hasard, génère une mesure, l'envoie à l'API,
+puis s'arrête.
+
+```mermaid
+flowchart LR
+    S[Simulateur IoT] -->|POST /api/events| API[API Flask]
+    API -->|202 Accepted| S
+```
+
+### Mesures générées
+
+Les plages dépassent volontairement les seuils des services de
+traitement, afin de produire des anomalies.
+
+| Capteur | Type | Plage générée | Plage normale | Unité |
+|---|---|---|---|---|
+| sensor-001 | temperature | 0 à 45 | 10 à 35 | celsius |
+| sensor-002 | humidity | 15 à 85 | 30 à 70 | percent |
+| sensor-003 | air_quality | 0 à 150 | 0 à 100 | aqi |
+
+### Construction et lancement
+
+```bash
+docker build -t emiot-event-simulator:latest application/event_simulator
+
+docker run --rm --network emiot-net \
+  -e API_URL=http://emiot-api:5000 \
+  emiot-event-simulator:latest
+```
+
+La variable d'environnement API_URL fournit l'adresse de l'API.
+
+### Test et validation
+
+Test réalisé le 28 décembre 2026, avec 10 exécutions successives :
+
+| Vérification | Résultat |
+|---|---|
+| Mesures enregistrées dans MongoDB | 10 sur 10 |
+| Anomalies détectées | 5 (3 de température, 2 de qualité de l'air) |
+
+### Choix techniques
+
+- Une seule mesure par exécution, pour permettre une planification
+  toutes les minutes avec un CronJob Kubernetes.
+- En cas d'échec de l'envoi, le programme se termine avec un code
+  d'erreur, ce qui permet à Kubernetes de détecter l'échec.
