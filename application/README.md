@@ -37,9 +37,9 @@ flowchart TD
 | API Flask | Réception et consultation des mesures | Version initiale fonctionnelle |
 | RabbitMQ | Communication asynchrone | Réception des événements bruts de l'API |
 | Triage | Classification et routage des événements | Fonctionnel |
-| Temperature | Analyse des températures | À développer |
-| Humidity | Analyse de l'humidité | À développer |
-| Air Quality | Analyse de la qualité de l'air | À développer |
+| Temperature | Analyse des températures | Détection des anomalies fonctionnelle |
+| Humidity | Analyse de l'humidité | Détection des anomalies fonctionnelle |
+| Air Quality | Analyse de la qualité de l'air | Détection des anomalies fonctionnelle |
 | MongoDB | Historisation des mesures | À intégrer |
 | Simulateur IoT | Génération automatique des événements | À développer |
 | Dashboard | Visualisation des mesures et des anomalies | À développer |
@@ -239,7 +239,6 @@ avec WSL a été vérifiée.
 
 ## 8. Limites actuelles et améliorations prévues
 
-- Développement des microservices de traitement.
 - Persistance des données avec MongoDB.
 - Génération automatique des événements.
 - Développement du dashboard Web.
@@ -413,3 +412,74 @@ Tests réalisés le 27 décembre 2026, vérifiés avec
 - Un événement de type inconnu ou illisible est rejeté.
 - Le service se reconnecte automatiquement si RabbitMQ est
   indisponible.
+
+## 12. Services Temperature, Humidity et Air Quality
+
+### Objectif
+
+Chaque service lit les mesures de sa queue, compare la valeur à un
+seuil minimum et maximum, puis ajoute deux champs à l'événement :
+
+| Champ | Type | Description |
+|---|---|---|
+| event_id | String | Identifiant unique de l'événement |
+| anomaly | Boolean | true si la valeur est hors des seuils |
+
+```mermaid
+flowchart LR
+    Q[(Queue du type)] --> S[Service de traitement]
+    S --> C{Valeur entre MIN et MAX ?}
+    C -->|oui| N[anomaly = false]
+    C -->|non| A[anomaly = true]
+```
+
+### Seuils
+
+Les seuils sont définis par les variables d'environnement
+MIN_VALUE et MAX_VALUE. Une valeur égale à un seuil est normale.
+
+| Service | Queue | Minimum | Maximum | Unité |
+|---|---|---|---|---|
+| Temperature | temperature | 10 | 35 | celsius |
+| Humidity | humidity | 30 | 70 | percent |
+| Air Quality | air_quality | 0 | 100 | aqi (indice de qualité de l'air) |
+
+### Construction et lancement
+
+```bash
+docker build -t emiot-temperature:latest application/temperature
+docker build -t emiot-humidity:latest application/humidity
+docker build -t emiot-air-quality:latest application/air_quality
+
+docker run -d --name emiot-temperature --network emiot-net \
+  -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MIN_VALUE=10 -e MAX_VALUE=35 emiot-temperature:latest
+
+docker run -d --name emiot-humidity --network emiot-net \
+  -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MIN_VALUE=30 -e MAX_VALUE=70 emiot-humidity:latest
+
+docker run -d --name emiot-air-quality --network emiot-net \
+  -e RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e MIN_VALUE=0 -e MAX_VALUE=100 emiot-air-quality:latest
+```
+
+### Test et validation
+
+Tests réalisés les 27 et 28 décembre 2026, vérifiés avec
+`docker logs` :
+
+| Service | Valeur normale | Valeur anormale | Résultat |
+|---|---|---|---|
+| Temperature | 24.5 | 40 | Réussi |
+| Humidity | 55 | 90 | Réussi |
+| Air Quality | 42 | 150 | Réussi |
+
+Les mesures envoyées avant le démarrage des services ont été
+conservées par RabbitMQ, y compris après un arrêt de Docker, puis
+traitées.
+
+### Limite actuelle
+
+Les résultats sont uniquement affichés dans les logs. Ils seront
+enregistrés dans MongoDB.
