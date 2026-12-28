@@ -5,17 +5,23 @@ import time
 import uuid
 
 import pika
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 logging.getLogger("pika").setLevel(logging.WARNING)
 
 RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
+MONGO_URL = os.getenv("MONGO_URL", "mongodb://localhost:27017/")
 EXCHANGE = "emiot.events"
 QUEUE = "air_quality"
 
 # Seuils de détection, réglables par variables d'environnement
 MIN_VALUE = float(os.getenv("MIN_VALUE", "0"))
 MAX_VALUE = float(os.getenv("MAX_VALUE", "100"))
+
+# Base "emiot", collection "measurements"
+measurements = MongoClient(MONGO_URL, serverSelectionTimeoutMS=5000).emiot.measurements
 
 
 # Ajouter un identifiant et l'indicateur d'anomalie à la mesure
@@ -25,17 +31,24 @@ def analyze(event):
     return event
 
 
-# Traiter une mesure reçue de RabbitMQ
+# Analyser une mesure reçue de RabbitMQ puis l'enregistrer
 def on_message(channel, method, properties, body):
     try:
         event = analyze(json.loads(body))
-    except (ValueError, KeyError, TypeError):
+        measurements.insert_one(event)
+    except (ValueError, KeyError, TypeError, OverflowError):
         logging.warning("Mesure rejetee : %s", body)
         channel.basic_reject(method.delivery_tag, requeue=False)
         return
+    except PyMongoError as error:
+        # La mesure retourne dans la queue pour être traitée plus tard
+        logging.warning("MongoDB indisponible (%s), mesure remise en attente", error)
+        time.sleep(5)
+        channel.basic_nack(method.delivery_tag, requeue=True)
+        return
 
     status = "ANOMALIE" if event["anomaly"] else "normale"
-    logging.info("%s = %s : %s", QUEUE, event["value"], status)
+    logging.info("%s = %s : %s, enregistree", QUEUE, event["value"], status)
     channel.basic_ack(method.delivery_tag)
 
 
